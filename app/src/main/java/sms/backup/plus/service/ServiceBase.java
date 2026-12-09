@@ -90,6 +90,20 @@ public abstract class ServiceBase extends Service {
         return START_NOT_STICKY;
     }
 
+    /**
+     * Android 15+ caps dataSync foreground services at 6 hours per 24 hours. When the limit is
+     * hit the system calls this and the service must stop within a few seconds or the app is
+     * crashed with a RemoteServiceException. Cancel the running task (it saves its progress so
+     * the next run continues where it stopped) and leave the foreground state.
+     */
+    @Override
+    public void onTimeout(int startId, int fgsType) {
+        Log.w(TAG, "foreground service time limit reached (type=" + fgsType + "), stopping");
+        App.post(new CancelEvent(CancelEvent.Origin.SYSTEM));
+        stopForeground(true);
+        stopSelf();
+    }
+
     public abstract @NonNull State getState();
 
     public boolean isWorking() {
