@@ -78,6 +78,25 @@ class HeaderGenerator {
         message.setHeader(Headers.DATE, msgMap.get(Telephony.BaseMmsColumns.DATE));
         message.setHeader(Headers.THREAD_ID, msgMap.get(Telephony.BaseMmsColumns.THREAD_ID));
         message.setHeader(Headers.READ, msgMap.get(Telephony.BaseMmsColumns.READ));
+        setIfPresent(message, Headers.MSG_BOX, msgMap.get(Telephony.BaseMmsColumns.MESSAGE_BOX));
+        setIfPresent(message, Headers.TR_ID, msgMap.get(Telephony.BaseMmsColumns.TRANSACTION_ID));
+        setIfPresent(message, Headers.M_ID, msgMap.get(Telephony.BaseMmsColumns.MESSAGE_ID));
+        setIfPresent(message, Headers.CT_T, msgMap.get(Telephony.BaseMmsColumns.CONTENT_TYPE));
+        setIfPresent(message, Headers.DATE_SENT, msgMap.get(Telephony.BaseMmsColumns.DATE_SENT));
+        setIfPresent(message, Headers.CREATOR, msgMap.get(Telephony.BaseMmsColumns.CREATOR));
+        final String subject = msgMap.get(Telephony.BaseMmsColumns.SUBJECT);
+        if (subject != null && !subject.isEmpty()) {
+            message.setHeader(Headers.MMS_SUBJECT, MmsAddresses.encodePlain(java.util.Collections.singletonList(subject)));
+        }
+        if (RcsSupport.isRcs(msgMap)) {
+            message.setHeader(Headers.RCS, "1");
+        }
+    }
+
+    private static void setIfPresent(Message message, String header, String value) throws MessagingException {
+        if (value != null && !value.isEmpty() && !"[BLOB]".equals(value)) {
+            message.setHeader(header, sanitize(value));
+        }
     }
 
     private void setCallLogHeaders(Message message, Map<String,String> msgMap) throws MessagingException {

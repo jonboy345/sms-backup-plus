@@ -180,6 +180,15 @@ class MessageGenerator {
         // make sure to generate a new MESSAGE_ID as well. It seems like gmail caches REFERENCES if you reuse the same MESSAGE_ID.
 
         headerGenerator.setHeaders(msg, msgMap, DataType.MMS, details.getFirstRawAddress(), mmsThreadId, sentDate, msg_box);
+        // raw addresses for a faithful restore (From/To above depend on the address style)
+        final List<MmsAddresses.Entry> addressEntries = mmsSupport.getAddressEntries(mmsUri);
+        if (!addressEntries.isEmpty()) {
+            msg.setHeader(Headers.MMS_ADDRESSES, MmsAddresses.encode(addressEntries));
+        }
+        final List<String> threadAddresses = mmsSupport.getThreadAddresses(mmsThreadId);
+        if (!threadAddresses.isEmpty()) {
+            msg.setHeader(Headers.THREAD_ADDRESSES, MmsAddresses.encodePlain(threadAddresses));
+        }
         MimeMultipart body = MimeMultipart.newInstance();
 
         for (BodyPart p : mmsSupport.getMMSBodyParts(Uri.withAppendedPath(mmsUri, MMS_PART))) {

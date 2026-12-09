@@ -272,6 +272,9 @@
 
   <string name="ui_restore_sms_label">Restore SMS</string>
 
+  <string name="ui_restore_mms_label">Restore MMS and RCS</string>
+  <string name="ui_restore_mms_desc">Includes pictures, videos and other attachments, and RCS chats backed up from Google Messages</string>
+
   <string name="ui_restore_calllog_label">Restore call log</string>
 
   <string name="sms">SMS</string>

@@ -149,8 +149,81 @@ class MmsSupport {
             recipients = recipientsWithoutSender;
         }
 
+        // Inbound 1:1 RCS rows written by Google Messages can carry only a FROM address. Without
+        // this they would have no recipients and be skipped by the backup.
+        if (recipients.isEmpty() && inbound && sender != null) {
+            recipients.add(sender);
+        }
+
         return new MmsDetails(inbound, sender, recipients, rawAddresses);
     }
+
+    /** All rows of the addr table of an MMS, raw and in table order. */
+    public List<MmsAddresses.Entry> getAddressEntries(Uri mmsUri) {
+        List<MmsAddresses.Entry> entries = new ArrayList<MmsAddresses.Entry>();
+        Cursor cursor = resolver.query(Uri.withAppendedPath(mmsUri, "addr"),
+                new String[] { Telephony.Mms.Addr.ADDRESS, Telephony.Mms.Addr.TYPE }, null, null, null);
+        if (cursor == null) return entries;
+        try {
+            while (cursor.moveToNext()) {
+                final String address = cursor.getString(0);
+                if (address == null) continue;
+                int type;
+                try {
+                    type = cursor.getInt(1);
+                } catch (RuntimeException e) {
+                    type = MmsAddresses.NO_TYPE;
+                }
+                entries.add(new MmsAddresses.Entry(type, address));
+            }
+        } finally {
+            cursor.close();
+        }
+        return entries;
+    }
+
+    /**
+     * The raw addresses of the conversation a message belongs to (excluding the user), taken from
+     * the thread's canonical addresses. These are exactly what
+     * {@link Telephony.Threads#getOrCreateThreadId(android.content.Context, java.util.Set)}
+     * needs on restore to put the message back into the same conversation.
+     */
+    public List<String> getThreadAddresses(String threadId) {
+        List<String> addresses = new ArrayList<String>();
+        if (TextUtils.isEmpty(threadId)) return addresses;
+        String recipientIds = null;
+        Cursor c = null;
+        try {
+            c = resolver.query(THREADS_URI, new String[] { "recipient_ids" },
+                    "_id = ?", new String[] { threadId }, null);
+            if (c != null && c.moveToFirst()) recipientIds = c.getString(0);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "could not query thread " + threadId, e);
+        } finally {
+            if (c != null) c.close();
+        }
+        if (TextUtils.isEmpty(recipientIds)) return addresses;
+
+        for (String id : recipientIds.trim().split("\\s+")) {
+            Cursor a = null;
+            try {
+                a = resolver.query(Uri.withAppendedPath(CANONICAL_ADDRESS_URI, id), null, null, null, null);
+                if (a != null && a.moveToFirst()) {
+                    int idx = a.getColumnIndex("address");
+                    String address = a.getString(idx >= 0 ? idx : 0);
+                    if (!TextUtils.isEmpty(address)) addresses.add(address);
+                }
+            } catch (RuntimeException e) {
+                Log.w(TAG, "could not resolve canonical address " + id, e);
+            } finally {
+                if (a != null) a.close();
+            }
+        }
+        return addresses;
+    }
+
+    private static final Uri THREADS_URI = Uri.parse("content://mms-sms/conversations?simple=true");
+    private static final Uri CANONICAL_ADDRESS_URI = Uri.parse("content://mms-sms/canonical-address");
 
     public List<BodyPart> getMMSBodyParts(final Uri uriPart) throws MessagingException {
         final List<BodyPart> parts = new ArrayList<BodyPart>();

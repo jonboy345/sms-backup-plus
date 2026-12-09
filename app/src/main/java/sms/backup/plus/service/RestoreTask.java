@@ -23,6 +23,7 @@ import sms.backup.plus.auth.TokenRefresher;
 import sms.backup.plus.mail.BackupImapStore;
 import sms.backup.plus.mail.DataType;
 import sms.backup.plus.mail.MessageConverter;
+import sms.backup.plus.mail.MmsRestorer;
 import sms.backup.plus.preferences.Preferences;
 import sms.backup.plus.service.state.RestoreState;
 import sms.backup.plus.service.state.SmsSyncState;
@@ -37,6 +38,7 @@ import java.util.Set;
 import static sms.backup.plus.App.LOCAL_LOGV;
 import static sms.backup.plus.App.TAG;
 import static sms.backup.plus.mail.DataType.CALLLOG;
+import static sms.backup.plus.mail.DataType.MMS;
 import static sms.backup.plus.mail.DataType.SMS;
 import static sms.backup.plus.service.state.SmsSyncState.CALC;
 import static sms.backup.plus.service.state.SmsSyncState.CANCELED_RESTORE;
@@ -48,6 +50,7 @@ import static sms.backup.plus.service.state.SmsSyncState.UPDATING_THREADS;
 class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
     private static final String ERROR = "error";
     private Set<String> smsIds = new HashSet<String>();
+    private Set<String> mmsIds = new HashSet<String>();
     private Set<String> callLogIds = new HashSet<String>();
     private Set<String> uids = new HashSet<String>();
 
@@ -55,15 +58,19 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
     private final SmsRestoreService service;
     private final ContentResolver resolver;
     private final MessageConverter converter;
+    private final MmsRestorer mmsRestorer;
     private final TokenRefresher tokenRefresher;
     private final Preferences preferences;
+    private RestoreConfig config;
 
     RestoreTask(SmsRestoreService service,
                 MessageConverter converter,
+                MmsRestorer mmsRestorer,
                 ContentResolver resolver,
                 TokenRefresher tokenRefresher) {
         this.service = service;
         this.converter = converter;
+        this.mmsRestorer = mmsRestorer;
         this.resolver = resolver;
         this.tokenRefresher = tokenRefresher;
         this.preferences = service.getPreferences();
@@ -82,7 +89,7 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
         if (params == null || params.length == 0) throw new IllegalArgumentException("No config passed");
         RestoreConfig config = params[0];
 
-        if (!config.restoreSms && !config.restoreCallLog) {
+        if (!config.restoreSms && !config.restoreMms && !config.restoreCallLog) {
             return new RestoreState(FINISHED_RESTORE, 0, 0, 0, 0, null, null);
         } else {
             try {
@@ -96,6 +103,7 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
 
     private RestoreState restore(RestoreConfig config) {
         final BackupImapStore imapStore = config.imapStore;
+        this.config = config;
 
         int currentRestoredItem = config.currentRestoredItem;
         try {
@@ -106,7 +114,8 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
 
             final List<Message> msgs = new ArrayList<Message>();
 
-            if (config.restoreSms) {
+            // SMS and MMS share the same IMAP folder
+            if (config.restoreSms || config.restoreMms) {
                 msgs.addAll(imapStore.getFolder(SMS, preferences.getDataTypePreferences()).getMessages(config.maxRestore, config.restoreOnlyStarred, null));
             }
             if (config.restoreCallLog) {
@@ -131,7 +140,7 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
                 Log.d(TAG, "nothing to restore");
             }
 
-            final int restoredCount = smsIds.size() + callLogIds.size();
+            final int restoredCount = smsIds.size() + mmsIds.size() + callLogIds.size();
             return new RestoreState(isCancelled() ? CANCELED_RESTORE : FINISHED_RESTORE,
                     currentRestoredItem,
                     itemsToRestoreCount,
@@ -224,13 +233,15 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
             if (LOCAL_LOGV) Log.v(TAG, "fetching message uid " + message.getUid());
             message.getFolder().fetch(Collections.singletonList(message), fp, null);
             dataType = converter.getDataType(message);
-            //only restore sms+call log for now
             switch (dataType) {
                 case CALLLOG:
                     importCallLog(message);
                     break;
                 case SMS:
-                    importSms(message);
+                    if (config.restoreSms) importSms(message);
+                    break;
+                case MMS:
+                    if (config.restoreMms) importMms(message);
                     break;
                 default:
                     if (LOCAL_LOGV) Log.d(TAG, "ignoring restore of type: " + dataType);
@@ -271,6 +282,28 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
             }
         } else {
             if (LOCAL_LOGV) Log.d(TAG, "ignoring sms");
+        }
+    }
+
+    private void importMms(final Message message) throws IOException, MessagingException {
+        if (LOCAL_LOGV) Log.v(TAG, "importMms(" + message + ")");
+        final MmsRestorer.Result result;
+        try {
+            result = mmsRestorer.restore(message);
+        } catch (RuntimeException e) {
+            // e.g. SQLiteException from the provider: skip this message, keep restoring the rest
+            Log.e(TAG, "error restoring mms", e);
+            return;
+        }
+        if (result != null && result.uri != null) {
+            mmsIds.add(result.uri.getLastPathSegment());
+            // max synced date for MMS is kept in milliseconds (see BackupQueryBuilder)
+            if (preferences.getDataTypePreferences().getMaxSyncedDate(MMS) < result.dateMillis) {
+                preferences.getDataTypePreferences().setMaxSyncedDate(MMS, result.dateMillis);
+            }
+            if (LOCAL_LOGV) Log.v(TAG, "inserted " + result.uri + " rcs=" + result.rcs + " attachments=" + result.attachments);
+        } else {
+            if (LOCAL_LOGV) Log.d(TAG, "ignoring mms");
         }
     }
 
@@ -327,7 +360,7 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
     }
 
     private void updateAllThreadsIfAnySmsRestored() {
-        if (smsIds.size() > 0) {
+        if (smsIds.size() > 0 || mmsIds.size() > 0) {
             updateAllThreads();
         }
     }
@@ -344,5 +377,9 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
 
     protected Set<String> getSmsIds() {
         return smsIds;
+    }
+
+    protected Set<String> getMmsIds() {
+        return mmsIds;
     }
 }

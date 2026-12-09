@@ -5,6 +5,7 @@ import sms.backup.plus.mail.BackupImapStore;
 public class RestoreConfig {
     final int tries;
     final boolean restoreSms;
+    final boolean restoreMms;
     final boolean restoreCallLog;
     final boolean restoreOnlyStarred;
     final int maxRestore;
@@ -14,6 +15,7 @@ public class RestoreConfig {
     public RestoreConfig(BackupImapStore imapStore,
                          int tries,
                          boolean restoreSms,
+                         boolean restoreMms,
                          boolean restoreCallLog,
                          boolean restoreOnlyStarred,
                          int maxRestore,
@@ -22,6 +24,7 @@ public class RestoreConfig {
         this.tries = tries;
         this.imapStore = imapStore;
         this.restoreSms = restoreSms;
+        this.restoreMms = restoreMms;
         this.restoreCallLog = restoreCallLog;
         this.restoreOnlyStarred = restoreOnlyStarred;
         this.maxRestore = maxRestore;
@@ -33,6 +36,7 @@ public class RestoreConfig {
                 backupImapStore,
                 tries + 1,
                 restoreSms,
+                restoreMms,
                 restoreCallLog,
                 restoreOnlyStarred,
                 maxRestore,
@@ -44,6 +48,7 @@ public class RestoreConfig {
         return "RestoreConfig{" +
                 "currentTry=" + tries +
                 ", restoreSms=" + restoreSms +
+                ", restoreMms=" + restoreMms +
                 ", restoreCallLog=" + restoreCallLog +
                 ", restoreOnlyStarred=" + restoreOnlyStarred +
                 ", maxRestore=" + maxRestore +

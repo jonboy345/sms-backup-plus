@@ -12,6 +12,7 @@ import sms.backup.plus.auth.TokenRefresher;
 import sms.backup.plus.mail.BackupImapStore;
 import sms.backup.plus.mail.DataType;
 import sms.backup.plus.mail.MessageConverter;
+import sms.backup.plus.mail.MmsRestorer;
 import sms.backup.plus.preferences.DataTypePreferences;
 import sms.backup.plus.preferences.Preferences;
 import sms.backup.plus.service.state.RestoreState;
@@ -44,20 +45,21 @@ public class RestoreTaskTest {
     @Mock SmsRestoreService service;
     @Mock RestoreState state;
     @Mock MessageConverter converter;
+    @Mock MmsRestorer mmsRestorer;
     @Mock ContentResolver resolver;
     @Mock TokenRefresher tokenRefresher;
 
     @Before
     public void before() throws MessagingException {
         initMocks(this);
-        config = new RestoreConfig(store, 0, true, false, false, -1, 0);
+        config = new RestoreConfig(store, 0, true, true, false, false, -1, 0);
         when(service.getApplicationContext()).thenReturn(RuntimeEnvironment.application);
         when(service.getState()).thenReturn(state);
         when(service.getPreferences()).thenReturn(new Preferences(RuntimeEnvironment.application));
 
         when(store.getFolder(any(DataType.class), any(DataTypePreferences.class))).thenReturn(folder);
 
-        task = new RestoreTask(service, converter, resolver, tokenRefresher);
+        task = new RestoreTask(service, converter, mmsRestorer, resolver, tokenRefresher);
     }
 
     @Test public void shouldAcquireAndReleaseLocksDuringRestore() throws Exception {
@@ -102,5 +104,40 @@ public class RestoreTaskTest {
         assertThat(task.getSmsIds()).containsExactly("123");
 
         verify(store).closeFolders();
+    }
+
+    @Test
+    public void shouldRestoreMmsItems() throws Exception {
+        long dateMillis = 1700000000000L;
+        List<ImapMessage> messages = new ArrayList<ImapMessage>();
+        ImapMessage mockMessage = mock(ImapMessage.class);
+        when(mockMessage.getFolder()).thenReturn(folder);
+        when(converter.getDataType(mockMessage)).thenReturn(DataType.MMS);
+        when(mmsRestorer.restore(mockMessage)).thenReturn(
+                new MmsRestorer.Result(Uri.parse("content://mms/77"), dateMillis, true, 1));
+        messages.add(mockMessage);
+        when(folder.getMessages(anyInt(), anyBoolean(), any(Date.class))).thenReturn(messages);
+
+        task.doInBackground(config);
+
+        verify(mmsRestorer).restore(mockMessage);
+        verify(resolver).delete(Uri.parse("content://sms/conversations/-1"), null, null);
+        assertThat(task.getMmsIds()).containsExactly("77");
+        assertThat(service.getPreferences().getDataTypePreferences().getMaxSyncedDate(DataType.MMS)).isEqualTo(dateMillis);
+    }
+
+    @Test
+    public void shouldSkipMmsWhenMmsRestoreDisabled() throws Exception {
+        List<ImapMessage> messages = new ArrayList<ImapMessage>();
+        ImapMessage mockMessage = mock(ImapMessage.class);
+        when(mockMessage.getFolder()).thenReturn(folder);
+        when(converter.getDataType(mockMessage)).thenReturn(DataType.MMS);
+        messages.add(mockMessage);
+        when(folder.getMessages(anyInt(), anyBoolean(), any(Date.class))).thenReturn(messages);
+
+        task.doInBackground(new RestoreConfig(store, 0, true, false, false, false, -1, 0));
+
+        verify(mmsRestorer, org.mockito.Mockito.never()).restore(mockMessage);
+        assertThat(task.getMmsIds()).isEmpty();
     }
 }

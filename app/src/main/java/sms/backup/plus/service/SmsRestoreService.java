@@ -16,6 +16,7 @@ import sms.backup.plus.auth.OAuth2Client;
 import sms.backup.plus.auth.TokenRefresher;
 import sms.backup.plus.contacts.ContactAccessor;
 import sms.backup.plus.mail.MessageConverter;
+import sms.backup.plus.mail.MmsRestorer;
 import sms.backup.plus.mail.PersonLookup;
 import sms.backup.plus.preferences.AuthPreferences;
 import sms.backup.plus.service.exception.SmsProviderNotWritableException;
@@ -29,6 +30,7 @@ import static sms.backup.plus.App.LOCAL_LOGV;
 import static sms.backup.plus.App.TAG;
 import static sms.backup.plus.compat.SmsReceiver.isSmsBackupDefaultSmsApp;
 import static sms.backup.plus.mail.DataType.CALLLOG;
+import static sms.backup.plus.mail.DataType.MMS;
 import static sms.backup.plus.mail.DataType.SMS;
 import static sms.backup.plus.service.state.SmsSyncState.ERROR;
 
@@ -75,8 +77,9 @@ public class SmsRestoreService extends ServiceBase {
         try {
             final boolean restoreCallLog = getPreferences().getDataTypePreferences().isRestoreEnabled(CALLLOG);
             final boolean restoreSms     = getPreferences().getDataTypePreferences().isRestoreEnabled(SMS);
+            final boolean restoreMms     = getPreferences().getDataTypePreferences().isRestoreEnabled(MMS);
 
-            if (restoreSms && !canWriteToSmsProvider()) {
+            if ((restoreSms || restoreMms) && !canWriteToSmsProvider()) {
                 postError(new SmsProviderNotWritableException());
                 return;
             }
@@ -92,6 +95,7 @@ public class SmsRestoreService extends ServiceBase {
                 getBackupImapStore(),
                 0,
                 restoreSms,
+                restoreMms,
                 restoreCallLog,
                 getPreferences().isRestoreStarredOnly(),
                 getPreferences().getMaxItemsPerRestore(),
@@ -99,7 +103,9 @@ public class SmsRestoreService extends ServiceBase {
             );
 
             final AuthPreferences authPreferences = new AuthPreferences(this);
-            new RestoreTask(this, converter, getContentResolver(),
+            new RestoreTask(this, converter,
+                    new MmsRestorer(service, getContentResolver(), getPreferences().getMarkAsReadOnRestore()),
+                    getContentResolver(),
                     new TokenRefresher(service, new OAuth2Client(authPreferences.getOAuth2ClientId()), authPreferences)).execute(config);
 
         } catch (MessagingException e) {
