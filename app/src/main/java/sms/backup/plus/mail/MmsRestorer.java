@@ -6,6 +6,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.Telephony;
 import android.text.TextUtils;
 import android.util.Log;
@@ -34,6 +35,7 @@ import java.util.Locale;
 import java.util.Set;
 
 import sms.backup.plus.MmsConsts;
+import sms.backup.plus.utils.ThreadHelper;
 
 import static sms.backup.plus.App.LOCAL_LOGV;
 import static sms.backup.plus.App.TAG;
@@ -107,7 +109,11 @@ public class MmsRestorer {
         final Parsed parsed = parse(message, markAsRead);
         if (parsed == null) return null;
 
-        final long threadId = Telephony.Threads.getOrCreateThreadId(context, parsed.threadAddresses);
+        final long threadId = getThreadId(parsed.threadAddresses);
+        if (threadId <= 0) {
+            Log.w(TAG, "could not determine thread for mms");
+            return null;
+        }
         parsed.values.put(Telephony.BaseMmsColumns.THREAD_ID, threadId);
 
         if (exists(parsed, threadId)) {
@@ -239,6 +245,19 @@ public class MmsRestorer {
         final long mType = toLong(Headers.get(message, Headers.TYPE), -1);
         if (mType == M_TYPE_SEND_REQ) return Telephony.BaseMmsColumns.MESSAGE_BOX_SENT;
         return Telephony.BaseMmsColumns.MESSAGE_BOX_INBOX;
+    }
+
+    private long getThreadId(Set<String> addresses) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return Telephony.Threads.getOrCreateThreadId(context, addresses);
+        }
+        // the multi-recipient overload only exists since API 23; before that only 1:1 threads
+        // can be located reliably
+        if (addresses.size() == 1) {
+            final Long id = new ThreadHelper().getThreadId(context, addresses.iterator().next());
+            return id == null ? -1 : id;
+        }
+        return -1;
     }
 
     private boolean exists(Parsed parsed, long threadId) {

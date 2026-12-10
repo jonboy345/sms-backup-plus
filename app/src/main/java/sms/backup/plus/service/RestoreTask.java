@@ -297,9 +297,10 @@ class RestoreTask extends AsyncTask<RestoreConfig, RestoreState, RestoreState> {
         }
         if (result != null && result.uri != null) {
             mmsIds.add(result.uri.getLastPathSegment());
-            // max synced date for MMS is kept in milliseconds (see BackupQueryBuilder)
+            // getMaxSyncedDate(MMS) returns milliseconds but the stored value is in seconds
+            // (the mms table's date column), so store seconds here
             if (preferences.getDataTypePreferences().getMaxSyncedDate(MMS) < result.dateMillis) {
-                preferences.getDataTypePreferences().setMaxSyncedDate(MMS, result.dateMillis);
+                preferences.getDataTypePreferences().setMaxSyncedDate(MMS, result.dateMillis / 1000L);
             }
             if (LOCAL_LOGV) Log.v(TAG, "inserted " + result.uri + " rcs=" + result.rcs + " attachments=" + result.attachments);
         } else {
